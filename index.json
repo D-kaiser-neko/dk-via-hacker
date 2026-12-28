@@ -1,0 +1,197 @@
+{
+  "generated_at": "2026-12-28T15:52:05.145Z",
+  "channel": "stable",
+  "modules": {
+    "_copy": {
+      "version": "1.0.0",
+      "type": "js",
+      "entry": "copy.js",
+      "ui": null,
+      "load": "lazy",
+      "scope": [
+        "*://*/*"
+      ],
+      "depends": [
+        "_notify",
+        "_utils"
+      ],
+      "aliases": [
+        "复制导出"
+      ],
+      "description": "复制降级链 + 手动面板 + 格式/下载。",
+      "path": "_lib/复制导出",
+      "order": 0,
+      "internal": true,
+      "config": {}
+    },
+    "_settings": {
+      "version": "1.0.0",
+      "type": "js",
+      "entry": "settings.js",
+      "ui": null,
+      "load": "early",
+      "scope": [
+        "*://*/*"
+      ],
+      "depends": [],
+      "aliases": [
+        "存储"
+      ],
+      "description": "GM↔local 适配、分节、defaults 合并。",
+      "path": "_lib/存储",
+      "order": 0,
+      "internal": true,
+      "config": {}
+    },
+    "_utils": {
+      "version": "1.0.0",
+      "type": "js",
+      "entry": "utils.js",
+      "ui": null,
+      "load": "lazy",
+      "scope": [
+        "*://*/*"
+      ],
+      "depends": [],
+      "aliases": [
+        "工具"
+      ],
+      "description": "DOM/字符串工具 + 防抖 MO 工厂。",
+      "path": "_lib/工具",
+      "order": 0,
+      "internal": true,
+      "config": {}
+    },
+    "_css": {
+      "version": "1.0.0",
+      "type": "js",
+      "entry": "css.js",
+      "ui": null,
+      "load": "lazy",
+      "scope": [
+        "*://*/*"
+      ],
+      "depends": [],
+      "aliases": [
+        "样式"
+      ],
+      "description": "css url() 提取/改写、计算背景读、注 style。",
+      "path": "_lib/样式",
+      "order": 0,
+      "internal": true,
+      "config": {}
+    },
+    "_http": {
+      "version": "1.0.0",
+      "type": "js",
+      "entry": "http.js",
+      "ui": null,
+      "load": "lazy",
+      "scope": [
+        "*://*/*"
+      ],
+      "depends": [],
+      "aliases": [
+        "网络"
+      ],
+      "description": "GM_xhr 优先 / fetch 降级；probe 探测传输。",
+      "path": "_lib/网络",
+      "order": 0,
+      "internal": true,
+      "config": {}
+    },
+    "_anchor": {
+      "version": "1.0.0",
+      "type": "js",
+      "entry": "anchor.js",
+      "ui": null,
+      "load": "lazy",
+      "scope": [
+        "*://*/*"
+      ],
+      "depends": [],
+      "aliases": [
+        "视口"
+      ],
+      "description": "fixed 自愈 + 滚动同步。",
+      "path": "_lib/视口",
+      "order": 0,
+      "internal": true,
+      "config": {}
+    },
+    "_notify": {
+      "version": "1.0.0",
+      "type": "js",
+      "entry": "notify.js",
+      "ui": null,
+      "load": "early",
+      "scope": [
+        "*://*/*"
+      ],
+      "depends": [],
+      "aliases": [
+        "通知"
+      ],
+      "description": "右下通知队列（唯一入口），Vape 滑入/缩回 + 进度条 + 动作按钮。",
+      "path": "_lib/通知",
+      "order": 0,
+      "internal": true,
+      "config": {}
+    },
+    "_hooks": {
+      "version": "1.0.0",
+      "type": "js",
+      "entry": "hooks.js",
+      "ui": null,
+      "load": "early",
+      "scope": [
+        "*://*/*"
+      ],
+      "depends": [
+        "_settings"
+      ],
+      "aliases": [
+        "钩子"
+      ],
+      "description": "幂等钩子注册表；canvas drawImage 守卫默认 off、opt-in 才 early。",
+      "path": "_lib/钩子",
+      "order": 0,
+      "internal": true,
+      "config": {}
+    },
+    "_url": {
+      "version": "1.0.0",
+      "type": "js",
+      "entry": "url.js",
+      "ui": null,
+      "load": "lazy",
+      "scope": [
+        "*://*/*"
+      ],
+      "depends": [],
+      "aliases": [
+        "链接"
+      ],
+      "description": "srcset 分词/选优/改写、URL 归一。",
+      "path": "_lib/链接",
+      "order": 0,
+      "internal": true,
+      "config": {}
+    }
+  },
+  "alias_index": {
+    "复制导出": "_copy",
+    "存储": "_settings",
+    "工具": "_utils",
+    "样式": "_css",
+    "网络": "_http",
+    "视口": "_anchor",
+    "通知": "_notify",
+    "钩子": "_hooks",
+    "链接": "_url"
+  },
+  "bootstrap": {
+    "version": "1.0.0",
+    "url": "https://raw.githubusercontent.com/D-kaiser-neko/dk-via-hacker/main/bootstrap.user.js"
+  }
+}
