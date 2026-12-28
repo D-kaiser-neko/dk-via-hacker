@@ -1,0 +1,15 @@
+{
+  "channel": "stable",
+  "raw": "https://raw.githubusercontent.com/D-kaiser-neko/dk-via-hacker/main/",
+  "lines": [
+    "https://gh-proxy.org/",
+    "https://v4.gh-proxy.org/",
+    "https://v6.gh-proxy.org/",
+    "https://cdn.gh-proxy.org/"
+  ],
+  "fallback": "direct-raw",
+  "bootstrap": {
+    "version": "1.0.0",
+    "url": "https://raw.githubusercontent.com/D-kaiser-neko/dk-via-hacker/main/bootstrap.user.js"
+  }
+}
