@@ -1,0 +1,7 @@
+{
+  "_copy": {
+    "version": "1.0.0", "type": "js", "entry": "copy.js",
+    "aliases": ["复制导出"], "description": "复制降级链 + 手动面板 + 格式/下载。",
+    "load": "lazy", "scope": ["*://*/*"], "depends": ["_notify", "_utils"], "internal": true, "config": {}
+  }
+}
