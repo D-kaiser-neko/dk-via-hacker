@@ -1,0 +1,7 @@
+{
+  "_anchor": {
+    "version": "1.0.0", "type": "js", "entry": "anchor.js",
+    "aliases": ["视口"], "description": "fixed 自愈 + 滚动同步。",
+    "load": "lazy", "scope": ["*://*/*"], "depends": [], "internal": true, "config": {}
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "_css": {
+    "version": "1.0.0", "type": "js", "entry": "css.js",
+    "aliases": ["样式"], "description": "css url() 提取/改写、计算背景读、注 style。",
+    "load": "lazy", "scope": ["*://*/*"], "depends": [], "internal": true, "config": {}
+  }
+}

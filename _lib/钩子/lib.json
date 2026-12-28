@@ -1,0 +1,7 @@
+{
+  "_hooks": {
+    "version": "1.0.0", "type": "js", "entry": "hooks.js",
+    "aliases": ["钩子"], "description": "幂等钩子注册表；canvas drawImage 守卫默认 off、opt-in 才 early。",
+    "load": "early", "scope": ["*://*/*"], "depends": ["_settings"], "internal": true, "config": {}
+  }
+}

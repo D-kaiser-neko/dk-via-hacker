@@ -1,0 +1,7 @@
+{
+  "_utils": {
+    "version": "1.0.0", "type": "js", "entry": "utils.js",
+    "aliases": ["工具"], "description": "DOM/字符串工具 + 防抖 MO 工厂。",
+    "load": "lazy", "scope": ["*://*/*"], "depends": [], "internal": true, "config": {}
+  }
+}

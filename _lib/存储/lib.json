@@ -1,0 +1,7 @@
+{
+  "_settings": {
+    "version": "1.0.0", "type": "js", "entry": "settings.js",
+    "aliases": ["存储"], "description": "GM↔local 适配、分节、defaults 合并。",
+    "load": "early", "scope": ["*://*/*"], "depends": [], "internal": true, "config": {}
+  }
+}
