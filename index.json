@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-29T17:50:00.857Z",
+  "generated_at": "2026-12-29T18:02:05.107Z",
   "channel": "stable",
   "modules": {
     "intercept": {
@@ -134,6 +134,6 @@
   },
   "bootstrap": {
     "version": "2.0.0",
-    "url": "https://raw.githubusercontent.com/OWNER/dk-via-hacker/main/bootstrap.user.js"
+    "url": "https://raw.githubusercontent.com/D-kaiser-neko/dk-via-hacker/main/bootstrap.user.js"
   }
 }

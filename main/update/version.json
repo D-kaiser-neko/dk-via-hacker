@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-29T17:50:00.857Z",
+  "generated_at": "2026-12-29T18:02:05.107Z",
   "channel": "stable",
   "kill": false,
   "pin": null,
   "bootstrap": {
     "version": "2.0.0",
-    "url": "https://raw.githubusercontent.com/OWNER/dk-via-hacker/main/bootstrap.user.js",
+    "url": "https://raw.githubusercontent.com/D-kaiser-neko/dk-via-hacker/main/bootstrap.user.js",
     "hash": "7cd486c5cc5d9628c39f1ce14e2469d3ac974cdf5b52ad9f12ed8852104f17e8"
   },
   "mirrors": {
