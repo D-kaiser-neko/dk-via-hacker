@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>dvh · 无宿主主页</title>
+<!--
+  DK-Via-Hacker 无宿主独立主页版（手册 §7，M4 提前交付基础版）。
+  托管到静态服务（推荐 GitHub Pages，raw.githubusercontent 会以纯文本下载），
+  设为 Via 自定义主页。bootstrap 会识别 /dvh.html 进入无宿主模式：
+  完整模块列表+版本+启用态+整套视觉；宿主依赖模块(intercept/grab/probe)置灰，
+  点注入提示“无宿主页面，功能不可用”。
+  下方 INDEX 标记区由 CI(scripts/build-index.mjs) 注入索引副本。
+-->
+<style>
+:root{--bg:#0a0c10;--bg2:#101117;--panel:#141a26;--line:#2b3548;--line2:#3a4761;--neon:#55FF55;--danger:#FF5555;--info:#22d3ee;--txt:#e8ecf4;--dim:#8b94a7}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{min-height:100%}
+body{background:var(--bg);color:var(--txt);font:13px/1.6 ui-monospace,Menlo,Consolas,"Courier New",monospace;
+padding:calc(14px + env(safe-area-inset-top,0)) calc(14px + env(safe-area-inset-right,0)) calc(60px + env(safe-area-inset-bottom,0)) calc(14px + env(safe-area-inset-left,0))}
+.head{display:flex;align-items:baseline;gap:10px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:14px}
+.wm{color:var(--neon);font-weight:700;font-size:16px;letter-spacing:1px;text-shadow:0 0 10px rgba(85,255,85,.5)}
+.wm span{color:var(--dim);font-weight:400;font-size:12px;text-shadow:none}
+.hint{color:var(--dim);font-size:11.5px;margin-left:auto;text-align:right}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
+.mod{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.mod:hover{border-color:var(--line2)}
+.mod.sel:hover{border-color:var(--neon);box-shadow:0 0 10px rgba(85,255,85,.15)}
+.mod.gray{opacity:.45}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--line2);margin-right:6px}
+.dot.on{background:var(--neon);box-shadow:0 0 6px rgba(85,255,85,.8)}
+.name{color:#fff;font-weight:600;font-size:13px}
+.meta{color:var(--dim);font-size:10.5px;margin-top:2px;word-break:break-all}
+.desc{color:var(--txt);font-size:11.5px;margin-top:6px}
+.badge{display:inline-block;border:1px solid var(--line2);border-radius:4px;padding:0 5px;font-size:9.5px;color:var(--info);margin-left:6px}
+.badge.res{color:var(--neon)}
+.badge.host{color:var(--danger)}
+.sec{color:var(--neon);font-size:12px;margin:20px 0 8px;letter-spacing:.5px}
+.note{color:var(--dim);font-size:11.5px}
+.note b{color:var(--txt)}
+code{background:var(--bg2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:11px;word-break:break-all}
+#toast{position:fixed;right:0;bottom:12px;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none;z-index:2147483647}
+.tcard{background:var(--bg2);border:1px solid var(--line);border-left:3px solid var(--danger);border-radius:6px 0 0 6px;padding:7px 12px;color:var(--txt);font-size:12px;box-shadow:0 0 14px rgba(255,85,85,.15)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="head">
+  <div class="wm">dvh <span>| hostless · 无宿主主页</span></div>
+  <div class="hint" id="hint">检测内核中…</div>
+</div>
+<div class="grid" id="list"></div>
+<div class="sec">使用说明</div>
+<div class="note">
+  1. 在 Via 安装 <b>bootstrap.user.js</b>（唯一内核脚本）：<br>
+  <code id="install-url">https://gh-proxy.com/https://raw.githubusercontent.com/OWNER/dk-via-hacker/main/bootstrap.user.js</code><br>
+  2. 把本页面托管地址设为 Via <b>自定义主页</b>（推荐 GitHub Pages）。<br>
+  3. 内核就绪后点左下 <b>dvh</b> 启动钮打开完整 ClickGUI 面板；本页列表同步启用态。<br>
+  4. 宿主依赖模块（图片拦截替换 / 图片链接获取 / 序号探测）在无宿主页<b>置灰</b>——它们需要真实网页才能工作。
+</div>
+<div id="toast"></div>
+<noscript><div class="note">需要启用 JavaScript。</div></noscript>
+
+<!--DVH:INDEX_START-->
+<script>window.__DVH_INDEX__={"generated_at":"2026-12-29T17:50:00.857Z","channel":"stable","modules":{"intercept":{"version":"2.0.0","type":"js","entry":"intercept.js","ui":"intercept_ui.js","aliases":["图片拦截替换","拦截"],"description":"按规则替换页面资源：反应式 sweep+MO+原子替换（默认），opt-in resident 全钩子矩阵","load":"lazy","mode":"hot","autoInject":true,"scope":["*://*/*"],"depends":[],"order":0,"config":{},"host":true,"path":"modules/图片拦截替换/intercept.js","uiPath":"modules/图片拦截替换/intercept_ui.js","uiHash":"07547fd40ab58a346e2ce037c44cc5f03b9655e020efd205235e78ea16f0f0b4","hash":"24c2dd3f4ac738a3eb883fb0689f3ea0cee50dd1caa7bb1fd84f900a43566edb"},"_tools":{"version":"2.0.0","type":"lib","entry":"tools.js","load":"lazy","order":0,"description":"utils+防抖MO工厂","path":"_lib/tools.js","hash":"f0bae6b9eab17126c4a922976ba9943a1ceff138d11017a2b0b4cbfe8d4de7b0"},"_links":{"version":"2.0.0","type":"lib","entry":"links.js","load":"lazy","order":0,"description":"srcset分词/选优/改写/归一","path":"_lib/links.js","hash":"fc6988fe9c14a796372cafea1ae1d074e1ee098e31182a3c0fb11bb1ee916c67"},"_styles":{"version":"2.0.0","type":"lib","entry":"styles.js","load":"lazy","order":0,"description":"css url提取/改写/计算背景/注style","path":"_lib/styles.js","hash":"00431d946d736f35d1d3e079416df53cd2a47e51007127f10801ab6646763460"},"_storage":{"version":"2.0.0","type":"lib","entry":"storage.js","load":"early","order":0,"description":"GM↔local分节/merge","path":"_lib/storage.js","hash":"9f060f708e1587f56a63df33efa50fb13358aacb28b6593e4fba63010be3bd6d"},"_notify":{"version":"2.0.0","type":"lib","entry":"notify.js","load":"early","order":0,"description":"右下队列通知(唯一入口)","path":"_lib/notify.js","hash":"d41efc1de19d0c5b6591b84a4fdf5c5bc9fbd5b3c0c9a8021abe27e985ec02ea"},"_viewport":{"version":"2.0.0","type":"lib","entry":"viewport.js","load":"early","order":0,"description":"fixed自愈+滚动同步","path":"_lib/viewport.js","hash":"4608bcaf7bb2de347c7243578861d0b8902f895efe5ee0cf84a90585bf0649ab"},"_copyexport":{"version":"2.0.0","type":"lib","entry":"copyexport.js","load":"lazy","order":0,"description":"复制降级链+手动面板+格式/下载","path":"_lib/copyexport.js","hash":"82e0c1c88735fdc3299b88e5056cc26fca8f93858ad416f5dc21c8a2f99216f5"},"_network":{"version":"2.0.0","type":"lib","entry":"network.js","load":"lazy","order":0,"description":"probeOne+镜像+字节提取","path":"_lib/network.js","hash":"edbf2346badeae9da1ee2dcd0215afc5bb7fec7991460ebe71f2a9a153c23832"},"_hooks":{"version":"2.0.0","type":"lib","entry":"hooks.js","load":"early","order":0,"description":"幂等钩子注册表+canvas守卫(opt-in)","path":"_lib/hooks.js","hash":"2072d62d295df7371075185a6ffab24a97de8a25ee717341663e0c04516541b6"},"_renderer":{"version":"2.0.0","type":"lib","entry":"renderer.js","load":"lazy","order":0,"description":"iframe/shadow/inline三档视图+桥+握手","path":"_lib/renderer.js","hash":"e0fe57c4704978a0ac3f35627e523779c12dcd4543d0f1ed0e6333bac9d42b8b"}},"alias_index":{"图片拦截替换":"intercept","拦截":"intercept"},"bootstrap":{"version":"2.0.0","url":"https://raw.githubusercontent.com/OWNER/dk-via-hacker/main/bootstrap.user.js"}};</script>
+<!--DVH:INDEX_END-->
+<script>
+(function(){
+"use strict";
+var HOST_DEP=["intercept","grab","probe"];
+function isHostDep(m){return m.host===true||HOST_DEP.indexOf(m.id)>=0;}
+function toast(msg){
+  if(window.dvh&&window.dvh.notify){dvh.notify("dvh",{ok:false,detail:msg,hold:3000});return;}
+  var c=document.getElementById("toast");
+  var d=document.createElement("div");d.className="tcard";d.textContent="✘ "+msg;
+  c.appendChild(d);setTimeout(function(){c.removeChild(d);},3000);
+}
+function render(){
+  var idx=window.__DVH_INDEX__||{modules:{}};
+  var list=document.getElementById("list");
+  list.innerHTML="";
+  var mods=Object.keys(idx.modules||{}).map(function(id){return Object.assign({id:id},idx.modules[id]);})
+    .filter(function(m){return m.type!=="lib";})
+    .sort(function(a,b){return (a.order||0)-(b.order||0)||(a.id<b.id?-1:1);});
+  if(!mods.length){list.innerHTML='<div class="note">索引为空：等待 CI 生成或内核拉取。</div>';}
+  mods.forEach(function(m){
+    var gray=isHostDep(m);
+    var on=window.dvh?dvh.isEnabled(m.id):false;
+    var mode=(window.dvh?dvh.effectiveMode(m.id):m.mode)||"hot";
+    var el=document.createElement("div");
+    el.className="mod"+(gray?" gray":"");
+    var dot=document.createElement("span");dot.className="dot"+(on?" on":"");
+    var name=document.createElement("span");name.className="name";name.textContent=(m.aliases&&m.aliases[0])||m.id;
+    var badge=document.createElement("span");badge.className="badge"+(mode==="resident"?" res":"");badge.textContent=mode;
+    var l1=document.createElement("div");l1.appendChild(dot);l1.appendChild(name);l1.appendChild(badge);
+    if(gray){var hb=document.createElement("span");hb.className="badge host";hb.textContent="需宿主";l1.appendChild(hb);}
+    var meta=document.createElement("div");meta.className="meta";meta.textContent=m.id+" · v"+m.version+(m.autoInject?" · autoInject":"");
+    var desc=document.createElement("div");desc.className="desc";desc.textContent=m.description||"";
+    el.appendChild(l1);el.appendChild(meta);el.appendChild(desc);
+    el.addEventListener("click",function(){
+      if(gray){toast("无宿主页面，功能不可用");return;}
+      if(window.dvh)dvh.openPanel();
+      else toast("内核未安装：请先安装 bootstrap.user.js");
+    });
+    list.appendChild(el);
+  });
+  var hint=document.getElementById("hint");
+  if(window.dvh){
+    hint.textContent="内核就绪 v"+dvh.version+" · 点左下 dvh 打开面板";
+    hint.style.color="#55FF55";
+    var iu=document.getElementById("install-url");
+    if(iu&&dvh.CFG)iu.textContent=dvh.transport.url("bootstrap.user.js");
+  }else{
+    hint.textContent="内核未安装（静态预览）";
+  }
+}
+render();
+var tries=0;
+var iv=setInterval(function(){
+  tries++;
+  if(window.dvh){clearInterval(iv);render();
+    ["module:enable","module:disable","module:loaded","registry:register"].forEach(function(ev){dvh.bus.on(ev,render);});
+  }else if(tries>40){clearInterval(iv);render();}
+},250);
+})();
+</script>
+</body>
+</html>

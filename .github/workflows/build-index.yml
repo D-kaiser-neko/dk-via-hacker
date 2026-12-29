@@ -3,11 +3,12 @@ on:
   push:
     branches: [main]
     paths:
-      - 'modules/**'
-      - '_lib/**'
-      - 'bootstrap.user.js'
-      - 'scripts/build_index.mjs'
-  workflow_dispatch:
+      - "modules/**"
+      - "_lib/**"
+      - "bootstrap.user.js"
+      - "scripts/build-index.mjs"
+      - "dvh.html"
+  workflow_dispatch: {}
 
 permissions:
   contents: write
@@ -19,13 +20,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-      - name: Generate index.json
-        run: node scripts/build_index.mjs
-      - name: Commit index.json
+          node-version: 20
+      - name: Build index / version.json / embed dvh.html
+        run: node scripts/build-index.mjs --owner "${{ github.repository_owner }}" --repo "${{ github.event.repository.name }}" --ref main
+      - name: Commit back
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add index.json
-          git diff --cached --quiet || git commit -m "ci: regenerate index.json"
-          git push
+          git add index.json index.js main/update/version.json dvh.html
+          if git diff --cached --quiet; then
+            echo "no changes"
+          else
+            git commit -m "ci: rebuild index [skip ci]"
+            git push
+          fi

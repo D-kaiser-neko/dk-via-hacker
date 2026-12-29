@@ -1,7 +1,0 @@
-{
-  "_http": {
-    "version": "1.0.0", "type": "js", "entry": "http.js",
-    "aliases": ["网络"], "description": "GM_xhr 优先 / fetch 降级；probe 探测传输。",
-    "load": "lazy", "scope": ["*://*/*"], "depends": [], "internal": true, "config": {}
-  }
-}

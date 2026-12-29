@@ -1,7 +1,0 @@
-{
-  "_notify": {
-    "version": "1.0.0", "type": "js", "entry": "notify.js",
-    "aliases": ["通知"], "description": "右下通知队列（唯一入口），Vape 滑入/缩回 + 进度条 + 动作按钮。",
-    "load": "early", "scope": ["*://*/*"], "depends": [], "internal": true, "config": {}
-  }
-}

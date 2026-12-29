@@ -1,13 +1,11 @@
 // ==UserScript==
 // @name         DK-Via-Hacker (dvh)
-// @namespace    https://github.com/D-kaiser-neko/dk-via-hacker
-// @version      1.0.0
-// @description  通用 hacker-client 式 Via 模块客户端内核：纯调度，业务全模块。命名空间/特性检测/缓存/差量更新/镜像回退/极简兜底 UI。
-// @author       D-kaiser-neko
-// @license      MIT
+// @namespace    https://github.com/dk-via-hacker
+// @version      2.0.0
+// @description  通用 hacker-client 式 Via 模块客户端内核：调度/存储/总线/加载器/传输加固/热注入/独立视图/右下通知。业务全在模块。
+// @author       dk
 // @match        *://*/*
 // @run-at       document-start
-// @noframes
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_deleteValue
@@ -19,477 +17,707 @@
 // @grant        GM_download
 // @grant        GM_registerMenuCommand
 // @grant        GM_unregisterMenuCommand
+// @grant        GM_info
 // @connect      *
-// @downloadURL  https://raw.githubusercontent.com/D-kaiser-neko/dk-via-hacker/main/bootstrap.user.js
-// @updateURL    https://raw.githubusercontent.com/D-kaiser-neko/dk-via-hacker/main/bootstrap.user.js
+// @downloadURL  https://raw.githubusercontent.com/OWNER/dk-via-hacker/main/bootstrap.user.js
+// @updateURL    https://raw.githubusercontent.com/OWNER/dk-via-hacker/main/bootstrap.user.js
 // ==/UserScript==
-
+/*
+ * dvh 内核（手册 v2 §5）。唯一装进 Via 的脚本。
+ * 部署前把 CFG.owner（以及上方 @downloadURL/@updateURL 的 OWNER）改成你的 GitHub 用户名；
+ * 也可以不改文件：GM 存储键 dvh:cfg:kernel 写 {"owner":"...","repo":"...","ref":"main"} 覆盖。
+ * 本地/自托管调试：cfg:kernel 写 {"base":"http://127.0.0.1:8000/"} 直连基址（绕过镜像）。
+ */
 (function () {
-  'use strict';
-  if (window.__DVH__) return;
-  window.__DVH__ = true;
-  try { if (window.top !== window.self) return; } catch (e) { return; }
+  "use strict";
+  if (window.top !== window.self) return;
+  if (window.__DVH_BOOTED__) return;
+  window.__DVH_BOOTED__ = true;
 
-  var RAW = 'https://raw.githubusercontent.com/D-kaiser-neko/dk-via-hacker/main/';
-  var LINES = ['https://gh-proxy.org/', 'https://v4.gh-proxy.org/', 'https://v6.gh-proxy.org/', 'https://cdn.gh-proxy.org/'];
-  var BOOT_VERSION = '1.0.0';
-
-  /* ---------- GM 捕获（模块经 dvh.env.gm 使用，不直接依赖 GM_*） ---------- */
-  function pick(name) { try { return typeof window[name] === 'function' ? window[name] : null; } catch (e) { return null; } }
-  var GMobj = (typeof GM === 'object' && GM) ? GM : null;
-  var gm = {
-    getValue: pick('GM_getValue'), setValue: pick('GM_setValue'),
-    deleteValue: pick('GM_deleteValue'), listValues: pick('GM_listValues'),
-    xmlhttpRequest: pick('GM_xmlhttpRequest') || (GMobj && GMobj.xmlHttpRequest) || null,
-    addElement: pick('GM_addElement'), addStyle: pick('GM_addStyle'),
-    setClipboard: pick('GM_setClipboard') || (GMobj && GMobj.setClipboard) || null,
-    download: pick('GM_download') || (GMobj && GMobj.download) || null,
-    registerMenuCommand: pick('GM_registerMenuCommand'),
-    unregisterMenuCommand: pick('GM_unregisterMenuCommand'),
-    GM: GMobj
+  var VERSION = "2.0.0";
+  var CFG = {
+    owner: "OWNER",
+    repo: "dk-via-hacker",
+    ref: "main",
+    channel: "stable",
+    xhrTimeout: 8000,
+    fetchTimeout: 8000,
+    handshake: 1500,
+    updateDelay: 4000
   };
 
-  /* ---------- 特性检测 ---------- */
-  var lsOk = false;
-  try { localStorage.setItem('__dvh_t', '1'); localStorage.removeItem('__dvh_t'); lsOk = true; } catch (e) {}
-  var features = {
-    gm: !!(gm.getValue && gm.setValue), gmXhr: !!gm.xmlhttpRequest, gmClip: !!gm.setClipboard,
-    gmDownload: !!gm.download, gmMenu: !!gm.registerMenuCommand, gmAdd: !!gm.addElement,
-    localStorage: lsOk, mo: typeof MutationObserver === 'function',
-    io: typeof IntersectionObserver === 'function', pointer: !!window.PointerEvent,
-    clipboard: !!(navigator.clipboard && window.isSecureContext),
-    adopted: 'adoptedStyleSheets' in document,
-    reduced: window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches
-  };
+  /* ---------- GM 捕获：window + 作用域 eval（§5 传输加固①） ---------- */
+  var GMf = {};
+  ["GM_getValue", "GM_setValue", "GM_deleteValue", "GM_listValues",
+   "GM_xmlhttpRequest", "GM_addElement", "GM_addStyle", "GM_setClipboard",
+   "GM_download", "GM_registerMenuCommand", "GM_unregisterMenuCommand", "GM_info"
+  ].forEach(function (n) {
+    var v = null;
+    try { if (typeof window[n] === "function") v = window[n]; } catch (e) {}
+    if (!v) { try { v = eval("typeof " + n + " === 'function' ? " + n + " : null"); } catch (e) { v = null; } }
+    GMf[n] = v;
+  });
+  var GMobj = null;
+  try { GMobj = (typeof window.GM === "object" && window.GM) ? window.GM : null; } catch (e) {}
+  if (!GMobj) { try { GMobj = eval("typeof GM === 'object' ? GM : null"); } catch (e) {} }
 
-  /* ---------- 存储原始适配：GM → localStorage → memory ---------- */
-  var mem = {};
-  var P = 'dvh:';
-  var rawStore = {
-    get: function (k, def) {
-      var key = P + k;
-      if (gm.getValue) { try { var v = gm.getValue(key); return v === undefined || v === null ? def : v; } catch (e) {} }
-      if (lsOk) { try { var s = localStorage.getItem(key); return s === null ? def : s; } catch (e) {} }
-      return key in mem ? mem[key] : def;
-    },
-    set: function (k, v) {
-      var key = P + k;
-      if (gm.setValue) { try { gm.setValue(key, v); return; } catch (e) {} }
-      if (lsOk) { try { localStorage.setItem(key, v); return; } catch (e) {} }
-      mem[key] = v;
-    },
-    del: function (k) {
-      var key = P + k;
-      if (gm.deleteValue) { try { gm.deleteValue(key); } catch (e) {} }
-      if (lsOk) { try { localStorage.removeItem(key); } catch (e) {} }
-      delete mem[key];
+  /* ---------- 存储适配：GM → localStorage → memory（§15） ---------- */
+  function makeStore() {
+    var P = "dvh:";
+    var mem = {};
+    var mode = "memory";
+    var ready = Promise.resolve();
+    if (GMf.GM_getValue && GMf.GM_setValue) mode = "gm";
+    else if (GMobj && GMobj.getValue && GMobj.setValue) mode = "gm4";
+    else {
+      try { localStorage.setItem(P + "__t", "1"); localStorage.removeItem(P + "__t"); mode = "local"; } catch (e) {}
     }
-  };
-  function jget(k, def) { var v = rawStore.get(k, null); if (v === null) return def; try { return typeof v === 'string' ? JSON.parse(v) : v; } catch (e) { return def; } }
-  function jset(k, v) { rawStore.set(k, JSON.stringify(v)); }
+    function parse(v, d) {
+      if (v === undefined || v === null) return d;
+      if (typeof v !== "string") return v;
+      try { return JSON.parse(v); } catch (e) { return v; }
+    }
+    var S = {
+      mode: mode,
+      ready: ready,
+      get: function (k, d) {
+        try {
+          if (mode === "gm") return parse(GMf.GM_getValue(P + k), d);
+          if (mode === "gm4") return (P + k in mem) ? parse(mem[P + k], d) : d;
+          if (mode === "local") { var v = localStorage.getItem(P + k); return v === null ? d : parse(v, d); }
+        } catch (e) {}
+        return (P + k in mem) ? parse(mem[P + k], d) : d;
+      },
+      set: function (k, v) {
+        var s = JSON.stringify(v);
+        mem[P + k] = s;
+        try {
+          if (mode === "gm") GMf.GM_setValue(P + k, s);
+          else if (mode === "gm4") GMobj.setValue(P + k, s);
+          else if (mode === "local") localStorage.setItem(P + k, s);
+        } catch (e) {}
+      },
+      del: function (k) {
+        delete mem[P + k];
+        try {
+          if (mode === "gm" && GMf.GM_deleteValue) GMf.GM_deleteValue(P + k);
+          else if (mode === "gm4") GMobj.deleteValue(P + k);
+          else if (mode === "local") localStorage.removeItem(P + k);
+        } catch (e) {}
+      },
+      list: function () {
+        var ks = [];
+        try {
+          if (mode === "gm" && GMf.GM_listValues) ks = GMf.GM_listValues() || [];
+          else if (mode === "gm4") ks = Object.keys(mem);
+          else if (mode === "local") for (var i = 0; i < localStorage.length; i++) ks.push(localStorage.key(i));
+        } catch (e) {}
+        return ks.filter(function (k) { return k && k.indexOf(P) === 0; }).map(function (k) { return k.slice(P.length); });
+      }
+    };
+    if (mode === "gm4" && GMobj.listValues) {
+      S.ready = Promise.resolve(GMobj.listValues()).then(function (ks) {
+        return Promise.all((ks || []).filter(function (k) { return k.indexOf(P) === 0; }).map(function (k) {
+          return Promise.resolve(GMobj.getValue(k)).then(function (v) { if (v !== undefined) mem[k] = v; }).catch(function () {});
+        }));
+      }).catch(function () {});
+    }
+    return S;
+  }
+  var store = makeStore();
+
+  /* cfg:kernel 覆盖仓库坐标 / 直连基址 */
+  var kcfg = store.get("cfg:kernel", {}) || {};
+  if (kcfg.owner) CFG.owner = kcfg.owner;
+  if (kcfg.repo) CFG.repo = kcfg.repo;
+  if (kcfg.ref) CFG.ref = kcfg.ref;
+  if (kcfg.channel) CFG.channel = kcfg.channel;
+  if (kcfg.base) CFG.base = String(kcfg.base).replace(/\/+$/, "") + "/";
 
   /* ---------- 总线 ---------- */
-  var listeners = {};
   var bus = {
-    on: function (evt, fn) { (listeners[evt] = listeners[evt] || []).push(fn); return fn; },
-    off: function (evt, fn) { var a = listeners[evt]; if (a) { var i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); } },
-    emit: function (evt, payload) {
-      (listeners[evt] || []).slice().forEach(function (fn) { try { fn(payload); } catch (e) { console.warn('[dvh] bus', evt, e); } });
-    }
-  };
-
-  /* ---------- store 契约（分节由 _lib/存储 增强） ---------- */
-  var store = {
-    get: function (k, def) { return jget(k, def); },
-    set: function (k, v) { jset(k, v); },
-    del: function (k) { rawStore.del(k); },
-    section: function (id) {
-      return {
-        get: function (k, def) { var s = jget('cfg:' + id, {}); return k in s ? s[k] : def; },
-        set: function (k, v) { var s = jget('cfg:' + id, {}); s[k] = v; jset('cfg:' + id, s); },
-        all: function () { return jget('cfg:' + id, {}); },
-        merge: function (defaults) { var s = jget('cfg:' + id, {}); var out = {}; Object.keys(defaults).forEach(function (k) { out[k] = k in s ? s[k] : defaults[k]; }); return out; }
-      };
+    _m: {},
+    on: function (ev, fn) { (this._m[ev] = this._m[ev] || []).push(fn); return fn; },
+    off: function (ev, fn) { var a = this._m[ev]; if (a) { var i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); } },
+    emit: function (ev, data) {
+      (this._m[ev] || []).slice().forEach(function (fn) { try { fn(data); } catch (e) {} });
+      (this._m["*"] || []).slice().forEach(function (fn) { try { fn(ev, data); } catch (e) {} });
     }
   };
 
   /* ---------- 注册表 ---------- */
-  var entries = {};   // id -> {meta, impl, loaded, error}
-  var aliases = {};   // alias -> id
-  function resolve(idOrAlias) { return entries[idOrAlias] ? idOrAlias : (aliases[idOrAlias] || null); }
   var registry = {
-    register: function (meta) {
-      var id = meta.id;
-      if (!id) return null;
-      var e = entries[id];
-      if (!e) { e = entries[id] = { meta: {}, impl: null, loaded: false, error: null }; }
-      var isImpl = typeof meta.init === 'function' || typeof meta.run === 'function' || meta.__impl;
-      if (isImpl) {
-        e.impl = Object.assign(e.impl || {}, meta);
-      } else {
-        e.meta = Object.assign(e.meta, meta);
-        (meta.aliases || []).forEach(function (a) { aliases[a] = id; });
-        if (!(rawStore.get('enabled:' + id, null) !== null)) {
-          jset('enabled:' + id, meta.internal ? true : (meta.load === 'early' ? true : false));
-        }
-      }
-      bus.emit('registry:register', id);
-      return e;
+    defs: new Map(),
+    impls: new Map(),
+    states: new Map(),
+    aliases: {},
+    define: function (id, meta) {
+      this.defs.set(id, Object.assign({}, meta, { id: id }));
+      var self = this;
+      (meta.aliases || []).forEach(function (a) { self.aliases[a] = id; });
     },
-    get: function (idOrAlias) { var id = resolve(idOrAlias); return id ? entries[id] : null; },
-    list: function (includeInternal) {
-      var out = [];
-      Object.keys(entries).forEach(function (id) {
-        if (!includeInternal && id[0] === '_') return;
-        out.push(entries[id]);
-      });
-      out.sort(function (a, b) { return (a.meta.order || 0) - (b.meta.order || 0); });
-      return out;
-    },
-    isEnabled: function (idOrAlias) { var id = resolve(idOrAlias); return id ? !!jget('enabled:' + id, false) : false; },
-    enable: function (idOrAlias) {
-      var id = resolve(idOrAlias); if (!id || id[0] === '_') return false;
-      jset('enabled:' + id, true); bus.emit('module:enable', id);
-      var m = entries[id].meta;
-      if (m.load === 'early' || m.load === 'boot') loader.load(id).catch(function () {});
-      return true;
-    },
-    disable: function (idOrAlias) {
-      var id = resolve(idOrAlias); if (!id || id[0] === '_') return false;
-      jset('enabled:' + id, false); bus.emit('module:disable', id);
-      return true;
-    },
-    run: function (idOrAlias, args) {
-      var id = resolve(idOrAlias);
-      if (!id) { notify('未知模块：' + idOrAlias, { ok: false }); return Promise.resolve(null); }
-      if (id[0] === '_') { notify('内部模块不可直接运行：' + id, { ok: false }); return Promise.resolve(null); }
-      return loader.load(id).then(function (impl) {
-        if (impl && typeof impl.run === 'function') return impl.run(args);
-        if (ui.pages[id]) { ui.openPanel(id); return impl; }
-        if (impl && typeof impl.open === 'function') return impl.open(args);
-        return impl;
-      }).catch(function (e) { notify('运行失败 ' + id + '：' + e.message, { ok: false }); });
-    },
-    status: function () {
-      var out = {};
-      Object.keys(entries).forEach(function (id) {
-        var e = entries[id];
-        out[id] = { enabled: registry.isEnabled(id), loaded: e.loaded, version: e.meta.version, error: e.error, depends: e.meta.depends || [], load: e.meta.load };
-      });
-      return out;
-    }
+    register: function (id, impl) { this.impls.set(id, impl); bus.emit("registry:register", { id: id }); },
+    resolve: function (nameOrId) { return this.defs.has(nameOrId) ? nameOrId : (this.aliases[nameOrId] || null); },
+    list: function () { return Array.from(this.defs.values()).filter(function (m) { return m.type !== "lib"; }); }
   };
 
-  /* ---------- 网络底层：GM_xhr 优先 → fetch ---------- */
-  function xhrText(url, timeout) {
-    return new Promise(function (resolve, reject) {
-      if (gm.xmlhttpRequest) {
-        try {
-          gm.xmlhttpRequest({
-            method: 'GET', url: url, timeout: timeout || 15000,
-            onload: function (r) { (r.status >= 200 && r.status < 400) ? resolve(r.responseText) : reject(new Error('HTTP ' + r.status)); },
-            onerror: function () { reject(new Error('network')); },
-            ontimeout: function () { reject(new Error('timeout')); }
-          });
-          return;
-        } catch (e) {}
-      }
-      if (typeof fetch === 'function') {
-        var ctl = typeof AbortController === 'function' ? new AbortController() : null;
-        var t = ctl ? setTimeout(function () { ctl.abort(); }, timeout || 15000) : 0;
-        fetch(url, { signal: ctl ? ctl.signal : undefined }).then(function (r) {
-          clearTimeout(t);
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          return r.text();
-        }).then(resolve, function (e) { clearTimeout(t); reject(e); });
-      } else reject(new Error('no transport'));
+  /* ---------- 传输加固（§5②③④⑤ / §12） ---------- */
+  var GH_PROXY = [
+    "https://gh-proxy.com/",
+    "https://ghfast.top/",
+    "https://ghproxy.net/",
+    "https://mirror.ghproxy.com/"
+  ];
+  var JSDELIVR = [
+    "https://fastly.jsdelivr.net/",
+    "https://gcore.jsdelivr.net/",
+    "https://cdn.jsdelivr.net/",
+    "https://testingcf.jsdelivr.net/"
+  ];
+  function rawUrl(path) {
+    return "https://raw.githubusercontent.com/" + CFG.owner + "/" + CFG.repo + "/" + CFG.ref + "/" + path;
+  }
+  function baseUrlList(path) {
+    if (CFG.base) return [CFG.base + path];
+    var raw = rawUrl(path);
+    var list = GH_PROXY.map(function (m) { return m + raw; });
+    JSDELIVR.forEach(function (m) { list.push(m + "gh/" + CFG.owner + "/" + CFG.repo + "@" + CFG.ref + "/" + path); });
+    list.push(raw);
+    return list;
+  }
+  function candidates(path) {
+    var list = baseUrlList(path);
+    var good = store.get("mirror:good");
+    if (typeof good === "number" && good > 0 && good < list.length) {
+      var g = list.splice(good, 1)[0];
+      list.unshift(g);
+    }
+    return list;
+  }
+  function gmText(url, timeout) {
+    return new Promise(function (res, rej) {
+      if (!GMf.GM_xmlhttpRequest) return rej(new Error("no GM_xhr"));
+      var done = false, handle = null;
+      var wd = setTimeout(function () {
+        if (done) return; done = true;
+        try { handle && handle.abort && handle.abort(); } catch (e) {}
+        rej(new Error("GM_xhr watchdog"));
+      }, timeout);
+      function fin(fn, arg) { if (done) return; done = true; clearTimeout(wd); fn(arg); }
+      try {
+        handle = GMf.GM_xmlhttpRequest({
+          method: "GET", url: url, timeout: timeout,
+          headers: { "Accept": "*/*" },
+          onload: function (r) {
+            if (r.status >= 200 && r.status < 400 && typeof r.responseText === "string") fin(res, r.responseText);
+            else fin(rej, new Error("HTTP " + r.status));
+          },
+          onerror: function () { fin(rej, new Error("GM_xhr error")); },
+          ontimeout: function () { fin(rej, new Error("GM_xhr timeout")); }
+        });
+      } catch (e) { fin(rej, e); }
     });
   }
-
-  /* ---------- 加载器：镜像 / 缓存 / 差量 / 回滚 ---------- */
-  function encPath(p) { return p.split('/').map(encodeURIComponent).join('/'); }
-  function mirrorCandidates(path) {
-    var rawUrl = RAW + encPath(path);
-    var lines = jget('mirror:lines', null) || LINES;
-    var good = rawStore.get('mirror:good', null);
-    var urls = [];
-    if (good) urls.push(good + rawUrl);
-    lines.forEach(function (l) { var u = l + rawUrl; if (urls.indexOf(u) < 0) urls.push(u); });
-    urls.push(rawUrl); // 末端回退直连 raw
-    return urls;
+  function fetchText(url, timeout) {
+    return new Promise(function (res, rej) {
+      var ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+      var to = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} rej(new Error("fetch timeout")); }, timeout);
+      fetch(url, { mode: "cors", credentials: "omit", cache: "no-cache", signal: ctl ? ctl.signal : undefined })
+        .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
+        .then(function (t) { clearTimeout(to); res(t); })
+        .catch(function (e) { clearTimeout(to); rej(e); });
+    });
   }
-  function fetchRepo(path) {
-    var urls = mirrorCandidates(path);
-    var i = 0;
-    function next() {
-      if (i >= urls.length) return Promise.reject(new Error('全部线路失败 ' + path));
-      var u = urls[i++];
-      return xhrText(u, 15000).then(function (txt) {
-        var line = u.slice(0, u.length - (RAW + encPath(path)).length);
-        if (line) rawStore.set('mirror:good', line); else rawStore.del('mirror:good');
-        return txt;
-      }, next);
-    }
-    return next();
-  }
-  function evalCode(code, label) {
-    try { (0, eval)(code); } catch (e) { throw new Error('eval ' + label + ': ' + e.message); }
-  }
-  function ctxFor(id) {
-    return { dvh: dvh, id: id, store: store.section(id), bus: bus, notify: notify, env: dvh.env };
-  }
-  function initImpl(id) {
-    var e = entries[id];
-    if (!e || !e.impl || e.loaded) return e && e.impl;
-    try {
-      if (typeof e.impl.init === 'function') e.impl.init(ctxFor(id));
-      e.loaded = true; e.error = null;
-      bus.emit('module:loaded', id);
-    } catch (err) {
-      e.error = err.message;
-      var last = rawStore.get('last:' + id, null);
-      var cur = rawStore.get('code:' + id + '@' + e.meta.version, null);
-      if (last && last !== cur) {
-        try { evalCode(last, id + '(rollback)'); e.loaded = true; e.error = null; notify(id + ' 初始化失败，已回滚上一可用版本', { ok: false }); return e.impl; } catch (e2) {}
+  function scriptExec(url, check, timeout) {
+    timeout = timeout || 5000;
+    return new Promise(function (res, rej) {
+      if (check()) return res();
+      var el = null;
+      try { if (GMf.GM_addElement) el = GMf.GM_addElement("script", { src: url }); } catch (e) {}
+      if (!el || !el.tagName) {
+        el = document.createElement("script");
+        el.src = url;
+        (document.head || document.documentElement).appendChild(el);
       }
-      notify(id + ' 初始化失败：' + err.message, { ok: false });
-    }
-    return e.impl;
+      var iv = setInterval(function () { if (check()) { clearInterval(iv); clearTimeout(to); res(); } }, 80);
+      var to = setTimeout(function () { clearInterval(iv); rej(new Error("script 兜底超时: " + url)); }, timeout);
+    });
   }
-  var loading = {};
-  var loader = {
-    mirror: function (path) { return mirrorCandidates(path)[0]; },
-    fetch: fetchRepo,
-    load: function (idOrAlias) {
-      var id = resolve(idOrAlias);
-      if (!id) return Promise.reject(new Error('未知模块 ' + idOrAlias));
-      var e = entries[id];
-      if (e.loaded && e.impl) return Promise.resolve(e.impl);
-      if (loading[id]) return loading[id];
-      var deps = (e.meta.depends || []).slice();
-      var p = deps.reduce(function (chain, d) {
-        return chain.then(function () { return loader.load(d); });
-      }, Promise.resolve()).then(function () {
-        var key = 'code:' + id + '@' + e.meta.version;
-        var cached = rawStore.get(key, null);
-        var got = cached ? Promise.resolve(cached) : fetchRepo(e.meta.path + '/' + e.meta.entry).then(function (txt) {
-          var prev = rawStore.get('code:' + id + '@' + e.meta.version, null);
-          if (prev) rawStore.set('last:' + id, prev);
-          rawStore.set(key, txt);
-          return txt;
-        });
-        return got.then(function (code) {
-          evalCode(code, id);
-          if (!entries[id].impl) throw new Error('模块未注册 ' + id);
-          return initImpl(id);
-        });
-      });
-      loading[id] = p.then(function (r) { delete loading[id]; return r; }, function (err) { delete loading[id]; throw err; });
-      return loading[id];
+  var transport = {
+    mirrors: { gh: GH_PROXY, jsdelivr: JSDELIVR },
+    url: function (path) { return candidates(path)[0]; },
+    setRef: function (ref) { if (ref && ref !== CFG.ref) CFG.ref = ref; },
+    text: function (path) {
+      var base = baseUrlList(path);
+      var list = candidates(path);
+      var lastErr = null;
+      var i = 0;
+      function next() {
+        if (i >= list.length) return Promise.reject(lastErr || new Error("全部线路失败: " + path));
+        var u = list[i++];
+        return gmText(u, CFG.xhrTimeout)
+          .catch(function () { return fetchText(u, CFG.fetchTimeout); })
+          .then(function (t) {
+            var idx = base.indexOf(u);
+            if (idx >= 0) store.set("mirror:good", idx);
+            return t;
+          })
+          .catch(function (e) { lastErr = e; return next(); });
+      }
+      return next();
     },
-    loadUI: function (idOrAlias) {
-      var id = resolve(idOrAlias); if (!id) return Promise.resolve(null);
-      var e = entries[id];
-      if (!e.meta.ui || e.uiLoaded) return Promise.resolve(e.impl);
-      return loader.load(id).then(function () {
-        var key = 'code:' + id + ':ui@' + e.meta.version;
-        var cached = rawStore.get(key, null);
-        var got = cached ? Promise.resolve(cached) : fetchRepo(e.meta.path + '/' + e.meta.ui).then(function (txt) { rawStore.set(key, txt); return txt; });
-        return got.then(function (code) { evalCode(code, id + ':ui'); e.uiLoaded = true; return entries[id].impl; });
-      });
-    },
-    preload: function (ids) { return Promise.all((ids || []).map(function (id) { return loader.load(id).catch(function () {}); })); },
-    checkUpdate: function () {
-      if (rawStore.get('dev', null)) return Promise.resolve(null); // dev 闸
-      var cfg = store.section('update').merge({ auto: true });
-      if (!cfg.auto) return Promise.resolve(null);
-      return fetchRepo('index.json').then(function (txt) {
-        var idx; try { idx = JSON.parse(txt); } catch (e) { return null; }
-        var old = jget('index', null);
-        var diff = [];
-        Object.keys(idx.modules || {}).forEach(function (id) {
-          var nv = idx.modules[id].version;
-          var ov = old && old.modules && old.modules[id] && old.modules[id].version;
-          if (ov !== nv) diff.push(id);
-        });
-        jset('index', idx);
-        applyIndex(idx);
-        bus.emit('update:diff', diff);
-        return diff;
-      }).catch(function () { return null; });
-    },
-    applyUpdate: function (diff) {
-      return Promise.all((diff || []).map(function (id) {
-        var e = entries[id]; if (!e) return null;
-        return fetchRepo(e.meta.path + '/' + e.meta.entry).then(function (txt) {
-          var oldKey = 'code:' + id + '@' + e.meta.version;
-          var prev = rawStore.get(oldKey, null);
-          if (prev) rawStore.set('last:' + id, prev);
-          rawStore.set('code:' + id + '@' + e.meta.version, txt);
-        }).catch(function () {});
-      }));
-    }
+    json: function (path) { return this.text(path).then(function (t) { return JSON.parse(t); }); },
+    scriptExec: scriptExec,
+    gmText: gmText,
+    fetchText: fetchText
   };
 
-  /* ---------- 极简兜底 UI（不依赖 visual） ---------- */
-  var pages = {};
-  var minimalRoot = null;
-  function notify(text, opts) {
+  /* ---------- 通知兜底（_lib/通知 加载后替换；§15） ---------- */
+  function naiveNotify(text, opts) {
     opts = opts || {};
-    if (dvh.notify && dvh.notify !== notify) return dvh.notify(text, opts);
-    if (!document.body) { setTimeout(function () { notify(text, opts); }, 120); return; }
-    var t = document.createElement('div');
-    t.textContent = (opts.ok === false ? '✘ ' : '✔ ') + text;
-    t.style.cssText = 'position:fixed!important;right:8px!important;bottom:' + (8 + (document.querySelectorAll('[data-dvh-toast]').length * 40)) + 'px!important;z-index:2147483647!important;background:#101117!important;color:' + (opts.ok === false ? '#FF5555' : '#55FF55') + '!important;border:1px solid #333!important;padding:8px 12px!important;border-radius:6px!important;font:12px/1.4 sans-serif!important;max-width:78vw!important;';
-    t.setAttribute('data-dvh-toast', '1');
-    document.body.appendChild(t);
-    setTimeout(function () { t.remove(); }, opts.hold || 2600);
-  }
-  function minimalPanel(pageId) {
-    if (minimalRoot) { minimalRoot.remove(); minimalRoot = null; }
-    var root = document.createElement('div');
-    root.id = 'DVH';
-    root.style.cssText = 'position:fixed!important;top:0!important;left:0!important;right:0!important;bottom:0!important;z-index:2147483000!important;background:rgba(8,10,15,.97)!important;color:#e9eefb!important;font:14px/1.5 -apple-system,Roboto,"PingFang SC","Microsoft YaHei",sans-serif!important;overflow-y:auto!important;padding:14px!important;';
-    var h = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><b style="flex:1;color:#55FF55;font-family:ui-monospace,Menlo,Consolas,monospace">dvh · 模块</b><button data-x style="background:#1b2333;color:#e9eefb;border:1px solid #3a4761;border-radius:8px;padding:6px 12px">✕ 关闭</button></div>';
-    registry.list().forEach(function (e) {
-      var id = e.meta.id, on = registry.isEnabled(id);
-      h += '<div style="display:flex;align-items:center;gap:8px;padding:9px 10px;margin-bottom:6px;background:#141a26;border:1px solid #2b3548;border-radius:10px">' +
-        '<div style="flex:1;min-width:0"><b>' + (e.meta.aliases && e.meta.aliases[0] || id) + '</b> <span style="color:#6f7d99;font-size:11px">' + id + ' · v' + (e.meta.version || '?') + (e.error ? ' · ⚠' + e.error : '') + '</span>' +
-        '<div style="color:#9aa8c2;font-size:11px">' + (e.meta.description || '') + '</div></div>' +
-        '<button data-run="' + id + '" style="background:#1b2333;color:#22d3ee;border:1px solid #3a4761;border-radius:8px;padding:6px 10px">运行</button>' +
-        '<button data-sw="' + id + '" style="background:' + (on ? '#123524' : '#1b2333') + ';color:' + (on ? '#55FF55' : '#9aa8c2') + ';border:1px solid #3a4761;border-radius:8px;padding:6px 10px">' + (on ? '已启用' : '已停用') + '</button></div>';
-    });
-    root.innerHTML = h;
-    document.body.appendChild(root);
-    minimalRoot = root;
-    root.querySelector('[data-x]').addEventListener('click', function () { root.remove(); minimalRoot = null; });
-    root.addEventListener('click', function (ev) {
-      var sw = ev.target.closest('[data-sw]'), run = ev.target.closest('[data-run]');
-      if (sw) { var id = sw.getAttribute('data-sw'); registry.isEnabled(id) ? registry.disable(id) : registry.enable(id); minimalPanel(); }
-      if (run) { root.remove(); minimalRoot = null; registry.run(run.getAttribute('data-run')); }
-    });
-  }
-  var ui = {
-    pages: pages,
-    _impl: null,
-    registerPage: function (id, def) { pages[id] = def; bus.emit('ui:page', id); },
-    openPanel: function (pageId) { if (ui._impl) return ui._impl.openPanel(pageId); minimalPanel(pageId); },
-    closePanel: function () { if (ui._impl) return ui._impl.closePanel(); if (minimalRoot) { minimalRoot.remove(); minimalRoot = null; } },
-    controls: {
-      select: function (label, key, options, wide) {
-        var opts = options.map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('');
-        return '<div class="dvh-ctl' + (wide ? ' wide' : '') + '"><div class="dvh-ctl-l"><span>' + label + '</span></div><select class="dvh-sel" data-key="' + key + '">' + opts + '</select></div>';
-      },
-      seg: function (label, key, options) {
-        var btns = options.map(function (o) { return '<button type="button" data-seg="' + key + '" data-val="' + o[0] + '">' + o[1] + '</button>'; }).join('');
-        return '<div class="dvh-ctl"><div class="dvh-ctl-l"><span>' + label + '</span></div><div class="dvh-seg">' + btns + '</div></div>';
-      },
-      range: function (label, key, min, max, step, suffix) {
-        return '<div class="dvh-ctl"><div class="dvh-ctl-l"><span>' + label + '</span><b data-out="' + key + '"></b></div><input class="dvh-range" type="range" data-key="' + key + '" data-suffix="' + (suffix || '') + '" min="' + min + '" max="' + max + '" step="' + step + '"></div>';
-      },
-      switch: function (label, key, text) {
-        return '<div class="dvh-ctl"><div class="dvh-ctl-l"><span>' + label + '</span></div><button type="button" class="dvh-sw" data-sw="' + key + '"><span>' + text + '</span><i></i></button></div>';
-      },
-      button: function (label, act, cls) { return '<button type="button" class="' + (cls || '') + '" data-act="' + act + '">' + label + '</button>'; }
-    },
-    launcher: { el: null }
-  };
-
-  /* ---------- 命名空间 ---------- */
-  var dvh = {
-    version: BOOT_VERSION,
-    env: { gm: gm, features: features, raw: RAW, lines: LINES },
-    bus: bus, store: store, registry: registry, loader: loader, ui: ui,
-    notify: notify,
-    util: null, url: null, css: null, anchor: null, copy: null, http: null, hooks: null
-  };
-  window.dvh = dvh;
-
-  /* ---------- index 应用 ---------- */
-  function applyIndex(idx) {
-    if (!idx || !idx.modules) return;
-    Object.keys(idx.modules).forEach(function (id) {
-      var m = Object.assign({ id: id }, idx.modules[id]);
-      registry.register(m);
-    });
-    Object.keys(idx.alias_index || {}).forEach(function (a) { aliases[a] = idx.alias_index[a]; });
-  }
-  /* 全缓存命中时返回拓扑序 id 链（含传递依赖），否则 null → 走异步 loader.load */
-  function earlyChain(id, seen) {
-    seen = seen || {};
-    if (seen[id]) return [];
-    seen[id] = 1;
-    var e = entries[id];
-    if (!e) return null;
-    var out = [];
-    var deps = e.meta.depends || [];
-    for (var i = 0; i < deps.length; i++) {
-      var sub = earlyChain(deps[i], seen);
-      if (sub === null) return null;
-      out = out.concat(sub);
-    }
-    if (e.loaded) return out;
-    if (!rawStore.get('code:' + id + '@' + e.meta.version, null)) return null;
-    out.push(id);
-    return out;
-  }
-  function startEarly() {
-    registry.list(true).forEach(function (e) {
-      var m = e.meta;
-      if (m.load !== 'early' || !registry.isEnabled(m.id)) return;
-      var chain = earlyChain(m.id);
-      if (chain) {
-        chain.forEach(function (id) {
-          var code = rawStore.get('code:' + id + '@' + entries[id].meta.version, null);
-          try { evalCode(code, id); initImpl(id); } catch (err) { notify(id + ' 启动失败：' + err.message, { ok: false }); }
-        });
-      } else {
-        loader.load(m.id).catch(function (err) { notify(m.id + ' 拉取失败：' + err.message, { ok: false }); });
-      }
-    });
-  }
-  function startBoot() {
-    registry.list(true).forEach(function (e) {
-      if (e.meta.load === 'boot' && registry.isEnabled(e.meta.id)) loader.load(e.meta.id).catch(function () {});
-    });
-  }
-
-  /* ---------- 极简左下启动钮 ---------- */
-  function buildLauncher() {
-    if (!document.body) return setTimeout(buildLauncher, 60);
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = 'dvh';
-    b.setAttribute('data-dvh-launcher', '1');
-    b.style.cssText = 'position:fixed!important;left:0!important;bottom:0!important;z-index:2147483647!important;display:block!important;visibility:visible!important;opacity:.6!important;height:26px!important;line-height:24px!important;padding:0 10px!important;margin:0!important;border:1px solid #3a4761!important;border-radius:0 6px 0 0!important;background:#101117!important;color:#55FF55!important;font:700 13px/24px ui-monospace,Menlo,Consolas,monospace!important;letter-spacing:.5px!important;box-shadow:0 2px 10px rgba(0,0,0,.45)!important;cursor:pointer!important;pointer-events:auto!important;';
-    b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); ui.openPanel(); }, true);
-    document.body.appendChild(b);
-    ui.launcher.el = b;
-    setInterval(function () { if (!b.isConnected && document.body) document.body.appendChild(b); }, 1500);
-  }
-
-  /* ---------- GM 菜单 ---------- */
-  function menu() {
-    if (!gm.registerMenuCommand) return;
     try {
-      gm.registerMenuCommand('dvh · 打开面板', function () { ui.openPanel(); });
-      gm.registerMenuCommand('dvh · 检查模块更新', function () { loader.checkUpdate().then(function (d) { notify(d && d.length ? '发现更新：' + d.join(', ') : '已是最新', { ok: true }); }); });
+      var host = document.body || document.documentElement;
+      if (!host) return;
+      var c = document.getElementById("DVH_NOTIFY");
+      if (!c) {
+        c = document.createElement("div");
+        c.id = "DVH_NOTIFY";
+        c.style.cssText = "position:fixed;right:0;bottom:12px;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none;z-index:2147483647;";
+        host.appendChild(c);
+      }
+      var ok = opts.ok !== false;
+      var card = document.createElement("div");
+      card.style.cssText = "background:#101117ee;color:#e8ecf4;border-left:3px solid " + (ok ? "#55FF55" : "#FF5555") +
+        ";border-radius:6px 0 0 6px;padding:8px 12px;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;max-width:280px;box-shadow:0 0 12px rgba(85,255,85,.12);";
+      card.textContent = (ok ? "✔ " : "✘ ") + text + (opts.detail ? " · " + opts.detail : "");
+      c.appendChild(card);
+      setTimeout(function () { try { c.removeChild(card); } catch (e) {} }, opts.hold || 2600);
     } catch (e) {}
   }
 
-  /* ---------- 启动时序 ---------- */
-  var cachedIndex = jget('index', null);
-  if (cachedIndex) { applyIndex(cachedIndex); startEarly(); }
-  else {
-    fetchRepo('index.json').then(function (txt) {
-      var idx = JSON.parse(txt); jset('index', idx); applyIndex(idx); startEarly();
-      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startBoot, { once: true }); else startBoot();
-    }).catch(function (e) { notify('dvh 索引拉取失败：' + e.message, { ok: false }); });
+  /* ---------- 环境 / 命名空间 ---------- */
+  var env = {
+    gm: !!GMf.GM_setValue || !!(GMobj && GMobj.setValue),
+    gmMode: GMf.GM_setValue ? "gm" : (GMobj && GMobj.setValue ? "gm4" : "none"),
+    storeMode: store.mode,
+    host: location.hostname || "local",
+    hostless: /\/dvh\.html$/i.test(location.pathname) || !!window.__DVH_HOSTLESS__,
+    via: /Via/i.test(navigator.userAgent)
+  };
+  var dvh = {
+    version: VERSION, env: env, CFG: CFG, gm: GMf,
+    bus: bus, store: store, registry: registry, transport: transport,
+    notify: naiveNotify,
+    hooks: null, tools: null, links: null, styles: null,
+    viewport: null, net: null, copyexport: null, storage: null,
+    lib: function (name) { return loader.lib(name); }
+  };
+  window.dvh = dvh;
+
+  function isHostDep(meta) {
+    return meta.host === true || ["intercept", "grab", "probe"].indexOf(meta.id) >= 0;
   }
-  if (cachedIndex) {
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startBoot, { once: true }); else startBoot();
+  function isEnabled(id) {
+    var m = registry.defs.get(id);
+    return !!store.get("enabled:" + id, !!(m && m.autoInject === true));
   }
-  buildLauncher();
-  menu();
-  setTimeout(function () { loader.checkUpdate().then(function (d) { if (d && d.length) bus.emit('update:available', d); }); }, 4000);
+  function effectiveMode(id) {
+    var m = registry.defs.get(id);
+    return store.get("mode:" + id) || (m && m.mode) || "hot";
+  }
+  dvh.isEnabled = isEnabled;
+  dvh.effectiveMode = effectiveMode;
+  dvh.isHostDep = isHostDep;
+
+  /* ---------- 加载器（缓存优先；eval→script→GM_addElement；崩溃隔离） ---------- */
+  function evalCode(code, id) {
+    (0, eval)(code + "\n//# sourceURL=dvh/" + id + ".js");
+  }
+  function makeCtx(id, meta) {
+    return {
+      id: id, meta: meta, dvh: dvh, bus: bus,
+      notify: function (t, o) { return dvh.notify(t, o); },
+      lib: function (n) { return loader.lib(n); },
+      ui: dvh.ui,
+      cfg: {
+        get: function (k, d) { var c = store.get("cfg:" + id, {}) || {}; return (k in c) ? c[k] : d; },
+        set: function (k, v) { var c = store.get("cfg:" + id, {}) || {}; c[k] = v; store.set("cfg:" + id, c); },
+        all: function () { return store.get("cfg:" + id, {}) || {}; }
+      }
+    };
+  }
+  var loader = {
+    _pending: new Map(),
+    load: function (id) {
+      id = registry.resolve(id) || id;
+      var impl = registry.impls.get(id);
+      if (impl && impl.__dvhInited) {
+        var meta = registry.defs.get(id);
+        if (meta && meta.type !== "lib") bus.emit("module:loaded", { id: id });
+        return Promise.resolve(impl);
+      }
+      if (this._pending.has(id)) return this._pending.get(id);
+      var self = this;
+      var p = self._load(id).finally(function () { self._pending.delete(id); });
+      this._pending.set(id, p);
+      return p;
+    },
+    _load: function (id) {
+      var meta = registry.defs.get(id);
+      if (!meta) return Promise.reject(new Error("索引未定义: " + id));
+      var deps = meta.depends || [];
+      var self = this;
+      var chain = Promise.resolve();
+      deps.forEach(function (d) { chain = chain.then(function () { return self.load(d); }); });
+      return chain.then(function () { return self._loadCode(id, meta, meta.path, "code:" + id + "@" + meta.version); })
+        .then(function (impl) {
+          if (!impl.__dvhInited) {
+            impl.__dvhInited = true;
+            return Promise.resolve()
+              .then(function () { return impl.init && impl.init(makeCtx(id, meta)); })
+              .then(function () { return impl; })
+              .catch(function (e) {
+                impl.__dvhInited = false;
+                registry.states.set(id, "error");
+                bus.emit("module:error", { id: id, error: String((e && e.message) || e) });
+                throw e;
+              });
+          }
+          return impl;
+        })
+        .then(function (impl) {
+          registry.states.set(id, "ready");
+          store.set("last:" + id, meta.version);
+          if (meta.type !== "lib") bus.emit("module:loaded", { id: id });
+          return impl;
+        });
+    },
+    _loadCode: function (id, meta, path, key) {
+      var impl = registry.impls.get(id);
+      if (impl) return Promise.resolve(impl);
+      var cached = store.get(key);
+      var fromCache = !!cached;
+      var p = cached ? Promise.resolve(cached) : transport.text(path).catch(function () { return null; });
+      return p.then(function (code) {
+        if (code) { try { evalCode(code, id); } catch (e) { /* 落到 script 兜底 */ } }
+        if (registry.impls.has(id)) {
+          if (!fromCache && code) store.set(key, code);
+          return registry.impls.get(id);
+        }
+        return scriptExec(transport.url(path), function () { return registry.impls.has(id); }, 6000)
+          .then(function () {
+            if (code) store.set(key, code);
+            return registry.impls.get(id);
+          });
+      }).then(function (impl) {
+        if (!impl) throw new Error("代码未注册: " + id);
+        return impl;
+      });
+    },
+    loadUi: function (id) {
+      var meta = registry.defs.get(id);
+      if (!meta || !meta.uiPath) return Promise.resolve(null);
+      var key = "code:" + id + ":ui@" + meta.version;
+      var self = this;
+      var cached = store.get(key);
+      var p = cached ? Promise.resolve(cached) : transport.text(meta.uiPath).catch(function () { return null; });
+      return p.then(function (code) {
+        if (code) { try { evalCode(code, id + "_ui"); } catch (e) {} }
+        if (dvh.ui._pages.has(id)) { if (code && !cached) store.set(key, code); return dvh.ui._pages.get(id); }
+        return scriptExec(transport.url(meta.uiPath), function () { return dvh.ui._pages.has(id); }, 6000)
+          .then(function () { if (code) store.set(key, code); return dvh.ui._pages.get(id); });
+      });
+    },
+    lib: function (name) { return this.load(name.charAt(0) === "_" ? name : "_" + name); }
+  };
+  dvh.loader = loader;
+
+  /* ---------- 注入 / 启用 / 停用（§11） ---------- */
+  function inject(id) {
+    id = registry.resolve(id) || id;
+    var meta = registry.defs.get(id);
+    if (!meta) { dvh.notify(id, { ok: false, detail: "不在索引中" }); return Promise.reject(new Error("unknown " + id)); }
+    if (env.hostless && isHostDep(meta)) {
+      dvh.notify(meta.aliases && meta.aliases[0] || id, { ok: false, detail: "无宿主页面，功能不可用", hold: 3000 });
+      return Promise.resolve(null);
+    }
+    return loader.load(id).catch(function (e) { return null; });
+  }
+  function enable(id) {
+    id = registry.resolve(id) || id;
+    var meta = registry.defs.get(id);
+    if (env.hostless && meta && isHostDep(meta)) {
+      dvh.notify(meta.aliases && meta.aliases[0] || id, { ok: false, detail: "无宿主页面，功能不可用", hold: 3000 });
+      return Promise.resolve(false);
+    }
+    store.set("enabled:" + id, true);
+    bus.emit("module:enable", { id: id });
+    return inject(id).then(function (impl) {
+      if (impl && impl.enable) { try { impl.enable(); } catch (e) {} }
+      return true;
+    });
+  }
+  function disable(id) {
+    id = registry.resolve(id) || id;
+    store.set("enabled:" + id, false);
+    var impl = registry.impls.get(id);
+    if (impl && impl.disable) { try { impl.disable(); } catch (e) {} }
+    bus.emit("module:disable", { id: id });
+  }
+  dvh.inject = inject; dvh.enable = enable; dvh.disable = disable;
+
+  /* 通知自动接线（§6 需求1）：经 dvh.notify 动态转发，_lib/通知 到位即升级视觉 */
+  function notifyMod(id, status, ok) {
+    if (id.charAt(0) === "_") return;
+    var m = registry.defs.get(id);
+    dvh.notify((m && m.aliases && m.aliases[0]) || id, { ok: ok, detail: status, hold: 3000 });
+  }
+  bus.on("module:loaded", function (e) { notifyMod(e.id, "已注入", true); });
+  bus.on("module:enable", function (e) { notifyMod(e.id, "已启用", true); });
+  bus.on("module:disable", function (e) { notifyMod(e.id, "已停用", true); });
+  bus.on("module:error", function (e) { notifyMod(e.id, "失败 " + (e.error || ""), false); });
+
+  /* ---------- 索引 ---------- */
+  function applyIndex(idx) {
+    if (!idx || !idx.modules) return false;
+    Object.keys(idx.modules).forEach(function (id) {
+      var m = idx.modules[id];
+      var meta = Object.assign({}, m, {
+        path: m.path || (m.type === "lib" ? "_lib/" + m.entry : "modules/" + id + "/" + m.entry),
+        uiPath: m.ui ? (m.path ? m.path.replace(/[^/]+$/, m.ui) : null) : null
+      });
+      registry.define(id, meta);
+    });
+    if (idx.alias_index) Object.assign(registry.aliases, idx.alias_index);
+    if (idx.channel) CFG.channel = idx.channel;
+    return true;
+  }
+  function fetchIndex() {
+    return transport.json("index.json").catch(function () {
+      return scriptExec(transport.url("index.js"), function () { return !!window.__DVH_INDEX__; }, 6000)
+        .then(function () { return window.__DVH_INDEX__; });
+    });
+  }
+  dvh.applyIndex = applyIndex;
+
+  /* ---------- 更新机制（内核；§12） ---------- */
+  function cmpVer(a, b) {
+    var pa = String(a || "0").split("."), pb = String(b || "0").split(".");
+    for (var i = 0; i < 3; i++) {
+      var d = (parseInt(pa[i], 10) || 0) - (parseInt(pb[i], 10) || 0);
+      if (d) return d;
+    }
+    return 0;
+  }
+  var updating = false;
+  function checkUpdate(manual) {
+    if (updating) return Promise.resolve();
+    updating = true;
+    var changed = 0;
+    return transport.json("main/update/version.json").then(function (vj) {
+      if (vj.kill) { dvh.notify("dvh", { ok: false, detail: "总闸已关闭，停止加载", hold: 6000 }); return null; }
+      if (vj.pin && vj.pin.ref && CFG.channel === "stable") transport.setRef(vj.pin.ref);
+      if (vj.bootstrap && cmpVer(vj.bootstrap.version, VERSION) > 0)
+        dvh.notify("dvh 内核", { ok: true, detail: "新版 " + vj.bootstrap.version + "，请在 Via 中更新脚本", hold: 6000 });
+      return transport.json("index.json").then(function (idx) {
+        var old = store.get("index", {}) || {};
+        applyIndex(idx);
+        store.set("index", idx);
+        var jobs = [];
+        Object.keys(idx.modules || {}).forEach(function (id) {
+          var m = idx.modules[id];
+          var ov = old.modules && old.modules[id] && old.modules[id].version;
+          if (!ov || ov === m.version) return;
+          changed++;
+          if (m.type !== "lib" && isEnabled(id) && registry.impls.has(id) && !(env.hostless && isHostDep(registry.defs.get(id)))) {
+            jobs.push((function (id, m) {
+              var oldImpl = registry.impls.get(id);
+              var oldMeta = registry.defs.get(id);
+              try { oldImpl.disable && oldImpl.disable(); } catch (e) {}
+              registry.impls.delete(id);
+              return loader.load(id).then(function (impl) {
+                if (impl.enable) { try { impl.enable(); } catch (e) {} }
+                dvh.notify((m.aliases && m.aliases[0]) || id, { ok: true, detail: "已更新 " + m.version, hold: 3000 });
+              }).catch(function () {
+                registry.impls.set(id, oldImpl);
+                registry.defs.set(id, oldMeta);
+                try { oldImpl.enable && oldImpl.enable(); } catch (e) {}
+                dvh.notify((m.aliases && m.aliases[0]) || id, { ok: false, detail: "更新失败，已回滚 " + ov, hold: 3000 });
+              });
+            })(id, m));
+          } else if (store.get("code:" + id + "@" + ov) != null) {
+            jobs.push(transport.text(m.path).then(function (c) { store.set("code:" + id + "@" + m.version, c); }).catch(function () {}));
+          }
+        });
+        return Promise.all(jobs);
+      });
+    }).catch(function (e) {
+      if (manual) dvh.notify("更新检查", { ok: false, detail: String((e && e.message) || e), hold: 3000 });
+    }).then(function () {
+      updating = false;
+      if (manual) dvh.notify("更新检查", { ok: true, detail: changed ? changed + " 个模块有更新" : "已是最新", hold: 3000 });
+    });
+  }
+  dvh.checkUpdate = checkUpdate;
+
+  /* ---------- 视图门面（渲染器到位前用内核极简兜底；§7/§15） ---------- */
+  var fallbackMenu = (function () {
+    var el = null;
+    function close() { if (el && el.parentNode) el.parentNode.removeChild(el); el = null; }
+    function open() {
+      if (el) return;
+      var host = document.body || document.documentElement;
+      el = document.createElement("div");
+      el.id = "DVH_FALLBACK";
+      el.style.cssText = "position:fixed;inset:0;z-index:2147483646;background:#0a0c10f2;color:#e8ecf4;font:13px/1.6 ui-monospace,Menlo,Consolas,monospace;overflow:auto;padding:16px;";
+      var rows = registry.list().map(function (m) {
+        var on = isEnabled(m.id);
+        var gray = env.hostless && isHostDep(m);
+        return '<div style="border:1px solid #2b3548;border-radius:6px;padding:8px 10px;margin:6px 0;background:#141a26;' + (gray ? "opacity:.45;" : "") + '">' +
+          '<b style="color:#fff">' + (m.aliases && m.aliases[0] || m.id) + '</b> <span style="color:#55FF55">' + m.id + " v" + m.version + "</span>" +
+          ' <span style="color:#8b94a7">[' + effectiveMode(m.id) + "]</span><br>" +
+          '<button data-act="toggle" data-id="' + m.id + '" style="margin:4px 6px 0 0;background:#101117;color:#55FF55;border:1px solid #3a4761;border-radius:6px;padding:3px 10px">' + (on ? "停用" : "启用") + "</button>" +
+          '<button data-act="inject" data-id="' + m.id + '" style="margin:4px 0 0;background:#101117;color:#22d3ee;border:1px solid #3a4761;border-radius:6px;padding:3px 10px">注入</button></div>';
+      }).join("");
+      el.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center"><span style="color:#55FF55;font-weight:700">dvh | ' + env.host + ' <span style="color:#8b94a7;font-weight:400">(内核兜底视图)</span></span>' +
+        '<button data-act="close" style="background:none;border:1px solid #3a4761;color:#e8ecf4;border-radius:6px;padding:2px 10px">✕</button></div>' + rows +
+        '<div style="margin-top:10px;color:#8b94a7">intercept 规则（A to B，# 注释）</div>' +
+        '<textarea id="DVH_FB_RULES" style="width:100%;height:110px;background:#101117;color:#e8ecf4;border:1px solid #2b3548;border-radius:6px;font:12px/1.5 ui-monospace,monospace"></textarea>' +
+        '<button data-act="save" style="margin-top:6px;background:#101117;color:#55FF55;border:1px solid #3a4761;border-radius:6px;padding:3px 10px">保存并应用</button> ' +
+        '<button data-act="restore" style="margin-top:6px;background:#101117;color:#FF5555;border:1px solid #3a4761;border-radius:6px;padding:3px 10px">还原</button>';
+      host.appendChild(el);
+      var ta = el.querySelector("#DVH_FB_RULES");
+      ta.value = store.get("rules:intercept", "");
+      el.addEventListener("click", function (ev) {
+        var b = ev.target.closest("button"); if (!b) return;
+        var act = b.getAttribute("data-act"), id = b.getAttribute("data-id");
+        if (act === "close") close();
+        else if (act === "toggle") { (isEnabled(id) ? disable : enable)(id); close(); setTimeout(open, 350); }
+        else if (act === "inject") inject(id);
+        else if (act === "save") {
+          store.set("rules:intercept", ta.value);
+          bus.emit("intercept:rules", { text: ta.value });
+          inject("intercept");
+          dvh.notify("intercept", { ok: true, detail: "规则已保存", hold: 3000 });
+        } else if (act === "restore") { bus.emit("intercept:restore"); }
+      });
+    }
+    return { open: open, close: close, isOpen: function () { return !!el; } };
+  })();
+
+  var ui = {
+    _pages: new Map(),
+    _impl: null,
+    registerPage: function (id, page) { this._pages.set(id, page); bus.emit("ui:page", { id: id }); },
+    openPanel: function () {
+      var self = this;
+      if (this._impl) return Promise.resolve(this._impl.open());
+      return loader.lib("renderer").catch(function () {}).then(function () {
+        if (self._impl) return self._impl.open();
+        fallbackMenu.open();
+      });
+    },
+    closePanel: function () { if (this._impl) this._impl.close(); else fallbackMenu.close(); },
+    isOpen: function () { return this._impl ? this._impl.isOpen() : fallbackMenu.isOpen(); },
+    get controls() { return this._impl ? this._impl.controls : null; },
+    launcher: null
+  };
+  dvh.ui = ui;
+  dvh.openPanel = function () { return ui.openPanel(); };
+  dvh.closePanel = function () { return ui.closePanel(); };
+
+  /* ---------- 左下启动钮（§8） ---------- */
+  function drawLauncher() {
+    if (document.getElementById("DVH_LAUNCHER")) return;
+    var host = document.body || document.documentElement;
+    if (!host) return;
+    var b = document.createElement("div");
+    b.id = "DVH_LAUNCHER";
+    b.textContent = "dvh";
+    b.style.cssText = "position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));padding:5px 13px;" +
+      "background:#101117e6;color:#55FF55;border:1px solid #2b3548;border-radius:999px;" +
+      "font:600 12px/1.4 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.5px;opacity:.6;" +
+      "z-index:2147483645;cursor:pointer;box-shadow:0 0 10px rgba(85,255,85,.18);user-select:none;-webkit-user-select:none;";
+    b.addEventListener("click", function () { dvh.openPanel(); });
+    host.appendChild(b);
+    ui.launcher = b;
+    setInterval(function () {
+      if (!b.isConnected && (document.body || document.documentElement)) {
+        try { (document.body || document.documentElement).appendChild(b); } catch (e) {}
+      }
+    }, 1500);
+    if (dvh.viewport && dvh.viewport.anchor) { try { dvh.viewport.anchor(b); } catch (e) {} }
+  }
+
+  /* ---------- GM 菜单 ---------- */
+  function regMenus() {
+    if (!GMf.GM_registerMenuCommand) return;
+    try {
+      GMf.GM_registerMenuCommand("打开 dvh 面板", function () { dvh.openPanel(); });
+      GMf.GM_registerMenuCommand("注入 intercept", function () { inject("intercept"); });
+      GMf.GM_registerMenuCommand("停用 intercept", function () { disable("intercept"); });
+      GMf.GM_registerMenuCommand("检查更新", function () { checkUpdate(true); });
+      GMf.GM_registerMenuCommand("dev 闸 开/关", function () {
+        var v = !store.get("dev", false);
+        store.set("dev", v);
+        dvh.notify("dev 闸", { ok: true, detail: v ? "已开启" : "已关闭", hold: 2600 });
+      });
+    } catch (e) {}
+  }
+
+  /* ---------- 启动时序（§5） ---------- */
+  function onReady(fn) {
+    if (document.readyState === "interactive" || document.readyState === "complete") fn();
+    else document.addEventListener("DOMContentLoaded", function () { fn(); }, { once: true });
+  }
+  dvh.ready = new Promise(function (res) { onReady(res); });
+
+  store.ready.then(function () {
+    var cached = store.get("index");
+    var indexReady;
+    if (cached && applyIndex(cached)) indexReady = Promise.resolve(cached);
+    else indexReady = fetchIndex().then(function (idx) {
+      if (!applyIndex(idx)) throw new Error("索引无效");
+      store.set("index", idx);
+      return idx;
+    }).catch(function (e) {
+      onReady(function () { dvh.notify("dvh", { ok: false, detail: "索引加载失败 " + String((e && e.message) || e), hold: 6000 }); });
+      return null;
+    });
+
+    indexReady.then(function (idx) {
+      if (!idx) { onReady(drawLauncher); return; }
+      /* early libs */
+      loader.lib("notify").catch(function () {});
+      loader.lib("storage").catch(function () {});
+      loader.lib("hooks").catch(function () {});
+      loader.lib("viewport").then(function (v) {
+        if (ui.launcher && v.anchor) { try { v.anchor(ui.launcher); } catch (e) {} }
+      }).catch(function () {});
+      /* resident + enabled：缓存优先，doc-start 同步 eval */
+      registry.list().forEach(function (m) {
+        if (effectiveMode(m.id) === "resident" && isEnabled(m.id) && !(env.hostless && isHostDep(m))) {
+          loader.load(m.id).catch(function () {});
+        }
+      });
+      onReady(function () {
+        /* 无宿主：页面内嵌索引兜底 */
+        if (env.hostless && window.__DVH_INDEX__ && !store.get("index")) {
+          if (applyIndex(window.__DVH_INDEX__)) store.set("index", window.__DVH_INDEX__);
+        }
+        drawLauncher();
+        /* hot + enabled + autoInject：document-end 热注入 */
+        if (!env.hostless) {
+          registry.list().forEach(function (m) {
+            if (effectiveMode(m.id) === "hot" && m.autoInject === true && isEnabled(m.id)) {
+              loader.load(m.id).catch(function () {});
+            }
+          });
+        }
+      });
+      /* 后台 4s 检查更新 */
+      setTimeout(function () { checkUpdate(false); }, CFG.updateDelay);
+    });
+    regMenus();
+  });
 })();

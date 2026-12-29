@@ -1,0 +1,12 @@
+{
+  "_tools":      { "version": "2.0.0", "type": "lib", "entry": "tools.js",      "load": "lazy",  "order": 0, "description": "utils+防抖MO工厂" },
+  "_links":      { "version": "2.0.0", "type": "lib", "entry": "links.js",      "load": "lazy",  "order": 0, "description": "srcset分词/选优/改写/归一" },
+  "_styles":     { "version": "2.0.0", "type": "lib", "entry": "styles.js",     "load": "lazy",  "order": 0, "description": "css url提取/改写/计算背景/注style" },
+  "_storage":    { "version": "2.0.0", "type": "lib", "entry": "storage.js",    "load": "early", "order": 0, "description": "GM↔local分节/merge" },
+  "_notify":     { "version": "2.0.0", "type": "lib", "entry": "notify.js",     "load": "early", "order": 0, "description": "右下队列通知(唯一入口)" },
+  "_viewport":   { "version": "2.0.0", "type": "lib", "entry": "viewport.js",   "load": "early", "order": 0, "description": "fixed自愈+滚动同步" },
+  "_copyexport": { "version": "2.0.0", "type": "lib", "entry": "copyexport.js", "load": "lazy",  "order": 0, "description": "复制降级链+手动面板+格式/下载" },
+  "_network":    { "version": "2.0.0", "type": "lib", "entry": "network.js",    "load": "lazy",  "order": 0, "description": "probeOne+镜像+字节提取" },
+  "_hooks":      { "version": "2.0.0", "type": "lib", "entry": "hooks.js",      "load": "early", "order": 0, "description": "幂等钩子注册表+canvas守卫(opt-in)" },
+  "_renderer":   { "version": "2.0.0", "type": "lib", "entry": "renderer.js",   "load": "lazy",  "order": 0, "description": "iframe/shadow/inline三档视图+桥+握手" }
+}

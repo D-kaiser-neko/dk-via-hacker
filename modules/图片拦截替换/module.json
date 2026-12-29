@@ -1,0 +1,18 @@
+{
+  "intercept": {
+    "version": "2.0.0",
+    "type": "js",
+    "entry": "intercept.js",
+    "ui": "intercept_ui.js",
+    "aliases": ["图片拦截替换", "拦截"],
+    "description": "按规则替换页面资源：反应式 sweep+MO+原子替换（默认），opt-in resident 全钩子矩阵",
+    "load": "lazy",
+    "mode": "hot",
+    "autoInject": true,
+    "scope": ["*://*/*"],
+    "depends": [],
+    "order": 0,
+    "config": {},
+    "host": true
+  }
+}

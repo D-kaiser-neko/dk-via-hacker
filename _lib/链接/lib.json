@@ -1,7 +1,0 @@
-{
-  "_url": {
-    "version": "1.0.0", "type": "js", "entry": "url.js",
-    "aliases": ["链接"], "description": "srcset 分词/选优/改写、URL 归一。",
-    "load": "lazy", "scope": ["*://*/*"], "depends": [], "internal": true, "config": {}
-  }
-}

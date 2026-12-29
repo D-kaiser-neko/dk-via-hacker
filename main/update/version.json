@@ -1,15 +1,26 @@
 {
+  "generated_at": "2026-12-29T17:50:00.857Z",
   "channel": "stable",
-  "raw": "https://raw.githubusercontent.com/D-kaiser-neko/dk-via-hacker/main/",
-  "lines": [
-    "https://gh-proxy.org/",
-    "https://v4.gh-proxy.org/",
-    "https://v6.gh-proxy.org/",
-    "https://cdn.gh-proxy.org/"
-  ],
-  "fallback": "direct-raw",
+  "kill": false,
+  "pin": null,
   "bootstrap": {
-    "version": "1.0.0",
-    "url": "https://raw.githubusercontent.com/D-kaiser-neko/dk-via-hacker/main/bootstrap.user.js"
+    "version": "2.0.0",
+    "url": "https://raw.githubusercontent.com/OWNER/dk-via-hacker/main/bootstrap.user.js",
+    "hash": "7cd486c5cc5d9628c39f1ce14e2469d3ac974cdf5b52ad9f12ed8852104f17e8"
+  },
+  "mirrors": {
+    "gh": [
+      "https://gh-proxy.com/",
+      "https://ghfast.top/",
+      "https://ghproxy.net/",
+      "https://mirror.ghproxy.com/"
+    ],
+    "jsdelivr": [
+      "https://fastly.jsdelivr.net/",
+      "https://gcore.jsdelivr.net/",
+      "https://cdn.jsdelivr.net/",
+      "https://testingcf.jsdelivr.net/"
+    ],
+    "raw": "https://raw.githubusercontent.com/"
   }
 }

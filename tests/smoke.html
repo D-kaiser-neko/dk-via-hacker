@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>dvh smoke</title>
+<!-- 宿主恶意 CSS：验证视图独立（iframe 内不受影响） -->
+<style>
+div{outline:3px solid red}
+img{outline:5px solid purple}
+*{font-family:"Comic Sans MS",cursive !important}
+</style>
+</head>
+<body>
+<h1>dvh smoke test</h1>
+<img id="target" src="a.svg" width="120" height="120">
+<img id="fail" src="c.svg" width="120" height="120">
+<div id="bg" style="width:120px;height:120px;background-image:url(a.svg)"></div>
+<div id="late"></div>
+</body>
+</html>
